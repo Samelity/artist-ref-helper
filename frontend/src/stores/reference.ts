@@ -211,6 +211,9 @@ export const useReferenceStore = defineStore('reference', () => {
       img.width = layout.width
       img.height = layout.height
       img.zIndex = layout.zIndex
+      img.scale = layout.scale
+      img.offsetX = layout.offsetX
+      img.offsetY = layout.offsetY
     }
   }
 

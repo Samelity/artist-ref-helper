@@ -35,6 +35,8 @@ public class ReferenceSessionService {
 
     private static final int NAME_MAX_LENGTH = 60;
     private static final String DEFAULT_NAME = "未命名参考台";
+    private static final double MIN_IMAGE_SCALE = 0.25;
+    private static final double MAX_IMAGE_SCALE = 8.0;
 
     private final ReferenceSessionRepository sessionRepository;
     private final ReferenceSessionImageRepository itemRepository;
@@ -172,6 +174,18 @@ public class ReferenceSessionService {
                 if (item.zIndex() != null) {
                     row.setZIndex(item.zIndex());
                 }
+                if (item.scale() != null) {
+                    row.setScale(clamp(item.scale(), MIN_IMAGE_SCALE, MAX_IMAGE_SCALE));
+                }
+                double scale = row.getScale() == null ? 1.0 : row.getScale();
+                if (item.offsetX() != null) {
+                    double limitX = Math.max(40, row.getWidth() == null ? 0 : row.getWidth()) * scale;
+                    row.setOffsetX(clamp(item.offsetX(), -limitX, limitX));
+                }
+                if (item.offsetY() != null) {
+                    double limitY = Math.max(40, row.getHeight() == null ? 0 : row.getHeight()) * scale;
+                    row.setOffsetY(clamp(item.offsetY(), -limitY, limitY));
+                }
                 changed.add(row);
             }
             if (!changed.isEmpty()) {
@@ -206,6 +220,10 @@ public class ReferenceSessionService {
     private void touch(ReferenceSessionEntity session) {
         session.setUpdatedAt(OffsetDateTime.now());
         sessionRepository.save(session);
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.min(max, Math.max(min, value));
     }
 
     private String normalizeName(String name) {
@@ -244,7 +262,10 @@ public class ReferenceSessionService {
                             item.getY(),
                             item.getWidth(),
                             item.getHeight(),
-                            item.getZIndex()
+                            item.getZIndex(),
+                            item.getScale(),
+                            item.getOffsetX(),
+                            item.getOffsetY()
                     );
                 })
                 .toList();

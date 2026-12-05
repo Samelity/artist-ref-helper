@@ -17,6 +17,7 @@
             'is-active': activeId === item.id,
             'is-dragging': draggingId === item.id,
             'is-resizing': resizingId === item.id,
+            'is-panning': panningId === item.id,
           }"
           :style="{
             left: item.x + 'px',
@@ -30,14 +31,17 @@
           @pointerup="onWinPointerUp"
           @pointercancel="onWinPointerUp"
           @lostpointercapture="onWinPointerUp"
+          @wheel.prevent="onWinWheel($event, item)"
           @dblclick.stop="onDblClick(item)"
         >
           <AsyncImage
+            :style="mediaStyle(item)"
             :src="imageUrl(item.filePath)"
             :alt="item.fileName || ''"
             fit="contain"
             :lazy="false"
             dark
+            @load="onImageLoad($event, item)"
           />
 
           <div class="win-bar">
@@ -68,10 +72,24 @@
             </span>
           </div>
 
+          <button
+            v-if="Math.abs(item.scale - 1) > 0.001"
+            type="button"
+            class="win-zoom"
+            title="点击恢复 100%"
+            @pointerdown.stop
+            @click.stop="resetZoom(item)"
+            @dblclick.stop
+          >
+            {{ Math.round(item.scale * 100) }}%
+          </button>
+
           <span
+            v-for="dir in RESIZE_DIRECTIONS"
+            :key="dir"
             class="win-resize"
-            title="拖动缩放"
-            @pointerdown.stop="onResizePointerDown($event, item)"
+            :class="`rz-${dir}`"
+            @pointerdown.stop="onResizePointerDown($event, item, dir)"
             @pointermove="onResizePointerMove"
             @pointerup="onResizePointerUp"
             @pointercancel="onResizePointerUp"
@@ -102,13 +120,16 @@
         </div>
       </div>
 
-      <p class="canvas-hint">拖动图片调整位置 · 右下角缩放 · 双击查看大图 · 布局自动保存</p>
+      <p class="canvas-hint">
+        滚轮缩放图片 · 放大后拖图片平移 · 拖标题栏移动窗口 · 拖边缘或角调整窗口 · 双击查看大图
+      </p>
     </div>
   </Teleport>
 </template>
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { CSSProperties } from 'vue'
 import { useMessage } from 'naive-ui'
 import AppIcon from '@/components/common/AppIcon.vue'
 import AsyncImage from '@/components/common/AsyncImage.vue'
@@ -128,6 +149,11 @@ interface CanvasItem {
   height: number
   z: number
   placed: boolean
+  scale: number
+  offsetX: number
+  offsetY: number
+  naturalWidth: number
+  naturalHeight: number
 }
 
 interface Rect {
@@ -152,13 +178,32 @@ interface ResizeState {
   pointerId: number
   startX: number
   startY: number
+  originX: number
+  originY: number
   originWidth: number
   originHeight: number
+  direction: ResizeDirection
   moved: boolean
 }
 
+interface PanState {
+  id: number
+  pointerId: number
+  startX: number
+  startY: number
+  originX: number
+  originY: number
+  moved: boolean
+}
+
+type ResizeDirection = 'n' | 'e' | 's' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+
+const RESIZE_DIRECTIONS: ResizeDirection[] = ['n', 'e', 's', 'w', 'nw', 'ne', 'se', 'sw']
+
 const MIN_WIDTH = 120
 const MIN_HEIGHT = 90
+const MIN_SCALE = 0.25
+const MAX_SCALE = 8
 const VIEW_PAD = 16
 const VIEW_GAP = 12
 const TOOLBAR_TOP = 76
@@ -175,6 +220,7 @@ const viewport = ref({ w: 0, h: 0 })
 const items = ref<CanvasItem[]>([])
 const draggingId = ref<number | null>(null)
 const resizingId = ref<number | null>(null)
+const panningId = ref<number | null>(null)
 const activeId = ref<number | null>(null)
 const isFullscreen = ref(false)
 
@@ -185,6 +231,7 @@ let saveChain: Promise<unknown> = Promise.resolve()
 let resizeObserver: ResizeObserver | null = null
 let dragState: DragState | null = null
 let resizeState: ResizeState | null = null
+let panState: PanState | null = null
 let lastDragEndAt = 0
 
 function clamp(value: number, min: number, max: number) {
@@ -204,6 +251,73 @@ function clampItem(item: CanvasItem, vw: number, vh: number) {
   item.height = Math.min(Math.max(MIN_HEIGHT, item.height), vh)
   item.x = clamp(item.x, 0, Math.max(0, vw - item.width))
   item.y = clamp(item.y, 0, Math.max(0, vh - item.height))
+}
+
+/** contain 模式下图片在框内的实际显示尺寸；未加载完成时先按框尺寸估算。 */
+function contentSize(item: CanvasItem) {
+  if (item.naturalWidth > 0 && item.naturalHeight > 0) {
+    const fit = Math.min(item.width / item.naturalWidth, item.height / item.naturalHeight)
+    return { width: item.naturalWidth * fit, height: item.naturalHeight * fit }
+  }
+  return { width: item.width, height: item.height }
+}
+
+function clampPan(item: CanvasItem) {
+  if (item.scale <= 1) {
+    item.offsetX = 0
+    item.offsetY = 0
+    return
+  }
+  const content = contentSize(item)
+  const maxX = Math.max(0, (content.width * item.scale - item.width) / 2)
+  const maxY = Math.max(0, (content.height * item.scale - item.height) / 2)
+  item.offsetX = clamp(item.offsetX, -maxX, maxX)
+  item.offsetY = clamp(item.offsetY, -maxY, maxY)
+}
+
+function mediaStyle(item: CanvasItem): CSSProperties {
+  if (Math.abs(item.scale - 1) < 0.001 && Math.abs(item.offsetX) < 0.1 && Math.abs(item.offsetY) < 0.1) {
+    return {}
+  }
+  return {
+    transform: `translate3d(${item.offsetX}px, ${item.offsetY}px, 0) scale(${item.scale})`,
+    transformOrigin: 'center center',
+  }
+}
+
+function onImageLoad(
+  size: { naturalWidth: number; naturalHeight: number },
+  item: CanvasItem,
+) {
+  item.naturalWidth = size.naturalWidth
+  item.naturalHeight = size.naturalHeight
+  clampPan(item)
+}
+
+function onWinWheel(event: WheelEvent, item: CanvasItem) {
+  const el = event.currentTarget as HTMLElement | null
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  const cx = event.clientX - (rect.left + rect.width / 2)
+  const cy = event.clientY - (rect.top + rect.height / 2)
+  const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
+  const factor = clamp(Math.exp(-delta * 0.0015), 0.8, 1.25)
+  const next = clamp(item.scale * factor, MIN_SCALE, MAX_SCALE)
+  if (Math.abs(next - item.scale) < 0.001) return
+
+  const ratio = next / item.scale
+  item.offsetX = cx - (cx - item.offsetX) * ratio
+  item.offsetY = cy - (cy - item.offsetY) * ratio
+  item.scale = next
+  clampPan(item)
+  scheduleSave()
+}
+
+function resetZoom(item: CanvasItem) {
+  item.scale = 1
+  item.offsetX = 0
+  item.offsetY = 0
+  saveNow()
 }
 
 function computeSlots(count: number, vw: number, vh: number): Rect[] {
@@ -303,6 +417,11 @@ function init() {
       height: img.height ?? 0,
       z: img.zIndex ?? index + 1,
       placed,
+      scale: clamp(img.scale ?? 1, MIN_SCALE, MAX_SCALE),
+      offsetX: img.offsetX ?? 0,
+      offsetY: img.offsetY ?? 0,
+      naturalWidth: 0,
+      naturalHeight: 0,
     }
   })
   items.value = list
@@ -311,6 +430,7 @@ function init() {
     if (item.placed) clampItem(item, vw, vh)
   }
   placeUnplaced()
+  for (const item of list) clampPan(item)
 
   zCounter = list.reduce((max, item) => Math.max(max, item.z), 0)
   activeId.value =
@@ -332,7 +452,28 @@ function onWinPointerDown(event: PointerEvent, item: CanvasItem) {
   if (event.button !== 0) return
   bringToFront(item)
   const target = event.target as HTMLElement
-  if (target.closest('.win-actions') || target.closest('.win-resize')) return
+  if (
+    target.closest('.win-actions') ||
+    target.closest('.win-resize') ||
+    target.closest('.win-zoom')
+  ) {
+    return
+  }
+
+  if (item.scale > 1.001 && !target.closest('.win-bar')) {
+    panState = {
+      id: item.id,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: item.offsetX,
+      originY: item.offsetY,
+      moved: false,
+    }
+    panningId.value = item.id
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    return
+  }
 
   dragState = {
     id: item.id,
@@ -348,6 +489,17 @@ function onWinPointerDown(event: PointerEvent, item: CanvasItem) {
 }
 
 function onWinPointerMove(event: PointerEvent) {
+  if (panState) {
+    const item = items.value.find((i) => i.id === panState?.id)
+    if (!item) return
+    const dx = event.clientX - panState.startX
+    const dy = event.clientY - panState.startY
+    if (dx * dx + dy * dy > 9) panState.moved = true
+    item.offsetX = panState.originX + dx
+    item.offsetY = panState.originY + dy
+    clampPan(item)
+    return
+  }
   if (!dragState) return
   const item = items.value.find((i) => i.id === dragState?.id)
   if (!item) return
@@ -359,6 +511,20 @@ function onWinPointerMove(event: PointerEvent) {
 }
 
 function onWinPointerUp(event: PointerEvent) {
+  if (panState) {
+    const el = event.currentTarget as HTMLElement | null
+    if (el?.hasPointerCapture(panState.pointerId)) {
+      el.releasePointerCapture(panState.pointerId)
+    }
+    const moved = panState.moved
+    panState = null
+    panningId.value = null
+    if (moved) {
+      lastDragEndAt = Date.now()
+      saveNow()
+    }
+    return
+  }
   if (!dragState) return
   const el = event.currentTarget as HTMLElement | null
   if (el?.hasPointerCapture(dragState.pointerId)) {
@@ -373,7 +539,11 @@ function onWinPointerUp(event: PointerEvent) {
   }
 }
 
-function onResizePointerDown(event: PointerEvent, item: CanvasItem) {
+function onResizePointerDown(
+  event: PointerEvent,
+  item: CanvasItem,
+  direction: ResizeDirection,
+) {
   if (event.button !== 0) return
   event.stopPropagation()
   bringToFront(item)
@@ -382,8 +552,11 @@ function onResizePointerDown(event: PointerEvent, item: CanvasItem) {
     pointerId: event.pointerId,
     startX: event.clientX,
     startY: event.clientY,
+    originX: item.x,
+    originY: item.y,
     originWidth: item.width,
     originHeight: item.height,
+    direction,
     moved: false,
   }
   resizingId.value = item.id
@@ -397,16 +570,35 @@ function onResizePointerMove(event: PointerEvent) {
   const dx = event.clientX - resizeState.startX
   const dy = event.clientY - resizeState.startY
   if (dx * dx + dy * dy > 9) resizeState.moved = true
-  item.width = clamp(
-    resizeState.originWidth + dx,
-    MIN_WIDTH,
-    Math.max(MIN_WIDTH, viewport.value.w - item.x),
-  )
-  item.height = clamp(
-    resizeState.originHeight + dy,
-    MIN_HEIGHT,
-    Math.max(MIN_HEIGHT, viewport.value.h - item.y),
-  )
+
+  const {
+    direction,
+    originX,
+    originY,
+    originWidth,
+    originHeight,
+  } = resizeState
+  let left = originX
+  let top = originY
+  let right = originX + originWidth
+  let bottom = originY + originHeight
+
+  if (direction.includes('w')) {
+    left = clamp(originX + dx, 0, right - MIN_WIDTH)
+  } else if (direction.includes('e')) {
+    right = clamp(right + dx, left + MIN_WIDTH, viewport.value.w)
+  }
+  if (direction.includes('n')) {
+    top = clamp(originY + dy, 0, bottom - MIN_HEIGHT)
+  } else if (direction.includes('s')) {
+    bottom = clamp(bottom + dy, top + MIN_HEIGHT, viewport.value.h)
+  }
+
+  item.x = left
+  item.y = top
+  item.width = right - left
+  item.height = bottom - top
+  clampPan(item)
 }
 
 function onResizePointerUp(event: PointerEvent) {
@@ -432,6 +624,7 @@ function autoTile() {
     item.width = slot.width
     item.height = slot.height
     item.placed = true
+    clampPan(item)
   })
   saveNow()
 }
@@ -480,6 +673,9 @@ function saveNow() {
     width: Math.round(item.width),
     height: Math.round(item.height),
     zIndex: item.z,
+    scale: Number(item.scale.toFixed(3)),
+    offsetX: Math.round(item.offsetX),
+    offsetY: Math.round(item.offsetY),
   }))
   if (!payload.length) return
   store.applyLayout(payload)
@@ -515,6 +711,7 @@ function handleViewportResize() {
   if (prevW === viewport.value.w && prevH === viewport.value.h) return
   for (const item of items.value) {
     clampItem(item, viewport.value.w, viewport.value.h)
+    clampPan(item)
   }
   scheduleSave()
 }
@@ -591,6 +788,14 @@ onBeforeUnmount(() => {
   cursor: grabbing;
 }
 
+.win.is-dragging .win-bar {
+  cursor: grabbing;
+}
+
+.win.is-panning {
+  cursor: grabbing;
+}
+
 .win-bar {
   position: absolute;
   top: 0;
@@ -603,7 +808,7 @@ onBeforeUnmount(() => {
   padding: 4px 6px 16px;
   background: linear-gradient(rgba(5, 7, 12, 0.78), rgba(5, 7, 12, 0));
   opacity: 0;
-  pointer-events: none;
+  cursor: grab;
   transition: opacity var(--dur) var(--ease);
 }
 
@@ -625,6 +830,8 @@ onBeforeUnmount(() => {
 }
 
 .win-actions {
+  position: relative;
+  z-index: 5;
   display: flex;
   gap: 2px;
   pointer-events: auto;
@@ -650,31 +857,158 @@ onBeforeUnmount(() => {
   border-color: var(--brand);
 }
 
+.win-zoom {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  z-index: 5;
+  height: 22px;
+  min-width: 44px;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  background: rgba(18, 21, 30, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(6px);
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.win-zoom:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+
 .win-resize {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 18px;
-  height: 18px;
-  cursor: nwse-resize;
+  z-index: 3;
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
 }
 
-.win-resize::before {
+.rz-n,
+.rz-s {
+  left: 12px;
+  right: 12px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.rz-n {
+  top: 0;
+}
+
+.rz-s {
+  bottom: 0;
+}
+
+.rz-w,
+.rz-e {
+  top: 12px;
+  bottom: 12px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.rz-w {
+  left: 0;
+}
+
+.rz-e {
+  right: 0;
+}
+
+.rz-nw,
+.rz-ne,
+.rz-sw,
+.rz-se {
+  z-index: 4;
+  width: 14px;
+  height: 14px;
+}
+
+.rz-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.rz-ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.rz-sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.rz-se {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+
+.rz-nw::before,
+.rz-ne::before,
+.rz-sw::before,
+.rz-se::before {
   content: '';
   position: absolute;
-  right: 3px;
-  bottom: 3px;
   width: 8px;
   height: 8px;
-  border-right: 2px solid rgba(255, 255, 255, 0.62);
-  border-bottom: 2px solid rgba(255, 255, 255, 0.62);
+  border: 0 solid rgba(255, 255, 255, 0.62);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+
+.rz-nw::before {
+  top: 3px;
+  left: 3px;
+  border-top-width: 2px;
+  border-left-width: 2px;
+  border-radius: 2px 0 0 0;
+}
+
+.rz-ne::before {
+  top: 3px;
+  right: 3px;
+  border-top-width: 2px;
+  border-right-width: 2px;
+  border-radius: 0 2px 0 0;
+}
+
+.rz-sw::before {
+  bottom: 3px;
+  left: 3px;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+  border-radius: 0 0 0 2px;
+}
+
+.rz-se::before {
+  right: 3px;
+  bottom: 3px;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
   border-radius: 0 0 2px 0;
 }
 
+.rz-n:hover,
+.rz-s:hover,
+.rz-w:hover,
+.rz-e:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
 .win:hover .win-resize,
-.win.is-active .win-resize {
+.win.is-active .win-resize,
+.win.is-resizing .win-resize {
   opacity: 1;
 }
 

@@ -71,6 +71,10 @@ const icons: Record<string, Shape[]> = {
     { t: 'p', d: 'M3.5 9.5h17' },
     { t: 'p', d: 'M9.5 9.5v11' },
   ],
+  reference: [
+    { t: 'r', x: 8.5, y: 3.5, w: 12, h: 12, rx: 2.5 },
+    { t: 'r', x: 3.5, y: 8.5, w: 12, h: 12, rx: 2.5 },
+  ],
   refresh: [
     { t: 'p', d: 'M20.5 12a8.5 8.5 0 1 1-2.5-6.05' },
     { t: 'p', d: 'M20.5 3.5V9h-5.5' },

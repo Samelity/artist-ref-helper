@@ -129,8 +129,9 @@ def delete_images(ids: list[int]) -> int:
         return 0
     with connect() as conn, conn.cursor() as cur:
         with conn.transaction():
-            # board_images 对 reference_image 有外键约束，必须先删关联
+            # board_images / reference_session_image 对 reference_image 有外键约束，必须先删关联
             cur.execute("DELETE FROM board_images WHERE image_id = ANY(%s)", (ids,))
+            cur.execute("DELETE FROM reference_session_image WHERE image_id = ANY(%s)", (ids,))
             cur.execute("DELETE FROM reference_image WHERE id = ANY(%s)", (ids,))
             return cur.rowcount
 

@@ -1,6 +1,6 @@
 # 画师参考图助手 (Artist Reference Helper)
 
-面向画师的 AI 参考图管理工具，基于 Chinese-CLIP 向量检索，支持**文搜图**、**图搜图**、**网络搜图**、**灵感板管理**和**批量导入**。
+面向画师的 AI 参考图管理工具，基于 Chinese-CLIP 向量检索，支持**文搜图**、**图搜图**、**网络搜图**、**灵感板管理**、**参考台**、**相似图审查**和**批量导入**。
 
 ## 功能概览
 
@@ -10,8 +10,10 @@
 | 图搜图 | 上传、拖入或 Ctrl+V 粘贴一张图片，检索风格/内容相似的参考图 |
 | 网络搜图 | 从 Pixabay / Pexels 搜索远程图片，一键保存到本地并自动建立索引 |
 | 图库浏览 | 分页浏览本地图库全部图片（每页 20 张），按入库顺序倒序，最新图片在前 |
-| 批量选择 | 图库、文搜图、图搜图页均提供「批量选择」模式，勾选多张后一次性加入同一个灵感板；灵感板内同样支持批量选择与逐张预览，可跨页累计选择（全选本页 / 全选本板），也可把所选图片批量移出当前板（不影响图库和其他板） |
+| 批量选择 | 图库、文搜图、图搜图页均提供「批量选择」模式，勾选多张后可一次性加入同一个灵感板或当前参考台；灵感板内同样支持批量选择与逐张预览，可跨页累计选择（全选本页 / 全选本板），也可把所选图片批量移出当前板（不影响图库和其他板） |
 | 灵感板 | 创建画板、收集图片，用于归纳和整理参考图；板内图片可直接拖到左侧任意灵感板完成二次归类（两边都保留该图），板内图片按加入时间倒序（最新收藏在最前）并分页展示（每页 20 张），名称和描述可随时修改，移除图片前会二次确认 |
+| 参考台 | 独立于灵感板的参考图暂存区，按「组」保存历史记录：从图库、检索结果或灵感板一键加入当前组，点开任一组即可恢复图片与布局；全屏画布支持自由拖动、右下角缩放、点击置顶和自动平铺，布局自动保存到服务端，关闭浏览器后仍能恢复 |
+| 相似图审查 | 「相似图」页可按 0.90–1.00 的阈值扫描候选重复图片，按组展示相似度并标记「建议保留」项，人工确认后批量删除；删除时会同步清理灵感板/参考台关联并压缩 FAISS 行号 |
 | 批量导入 | 浏览器多选、拖拽或 Ctrl+V 粘贴上传，或把图片放进局域网共享目录（含子文件夹，自动递归）后一键导入；两者都有实时进度，内容重复的图片自动跳过 |
 
 ## 技术架构
@@ -31,9 +33,9 @@ Spring Boot (:8080)  ──/py/**──►  Python FastAPI (:8000)
 
 浏览器只需要访问 Spring Boot（8080）。前端里的 `/py/**` 请求由 Spring Boot 反向代理到 Python（去掉 `/py` 前缀），图片、网络搜图同理，因此生产环境不需要给 Python 开公网端口，也不依赖 CORS。
 
-- **Java 后端**：Spring Boot 提供 REST API、静态页面托管、灵感板 CRUD，以及 `/py/**` 流式反向代理
+- **Java 后端**：Spring Boot 提供 REST API、静态页面托管、灵感板与参考台 CRUD，以及 `/py/**` 流式反向代理
 - **Python 微服务**：FastAPI 加载 Chinese-CLIP 模型 + FAISS 索引，提供向量检索、图片代理、网络搜图、批量上传与共享目录导入
-- **数据库**：PostgreSQL 存储图片元数据和灵感板关系，Java 通过 JPA、Python 通过 psycopg 共同访问
+- **数据库**：PostgreSQL 存储图片元数据、灵感板关系与参考台分组/布局，Java 通过 JPA、Python 通过 psycopg 共同访问
 - **前端**：Vue 3 + Vite + TypeScript + Naive UI + Pinia，构建产物由 Spring Boot 静态托管
 
 ## 环境要求
@@ -142,12 +144,14 @@ artist-ref-helper/
 │   │   └── PythonProxyFilter.java       # 流式转发到 Python 服务
 │   ├── controller/
 │   │   ├── ImageController.java         # 图片搜索 API
-│   │   └── BoardController.java         # 灵感板 API
+│   │   ├── BoardController.java         # 灵感板 API
+│   │   └── ReferenceSessionController.java # 参考台 API
 │   ├── model/                           # JPA 实体
 │   ├── repository/                      # Spring Data JPA
 │   ├── service/
 │   │   ├── ImageService.java            # 图片搜索业务逻辑
-│   │   └── InspirationBoardService.java # 灵感板业务逻辑
+│   │   ├── InspirationBoardService.java # 灵感板业务逻辑
+│   │   └── ReferenceSessionService.java # 参考台分组与布局逻辑
 │   └── dto/                             # 响应 DTO
 ├── src/main/resources/
 │   ├── application.yml                  # 应用配置
@@ -164,7 +168,7 @@ artist-ref-helper/
 │   │   ├── api/                         # Axios API 封装
 │   │   ├── types/                       # TypeScript 类型定义
 │   │   ├── views/                       # 页面视图
-│   │   ├── components/                  # 组件
+│   │   ├── components/                  # 组件（图库卡片、灵感板、参考台画布等）
 │   │   └── utils/                       # 工具函数
 │   └── ...
 ├── python-service/
@@ -210,6 +214,21 @@ artist-ref-helper/
 
 批量添加请求体为 `{"imageIds": [1, 2, 3]}`，返回 `{"board": {..., "imageCount": 10}, "added": 2, "skipped": 1}`；已在灵感板中的图片会计入 `skipped`，单次上限由 `board.batch.max-images` 控制（默认 2000）。批量移出使用同样的请求体，返回 `{"board": {..., "imageCount": 8}, "removed": 2}`，只解除图片与当前板的关联，不影响图库和其他灵感板。
 
+### 参考台（Spring Boot :8080）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/reference-sessions` | 新建参考台，返回摘要 |
+| GET | `/api/reference-sessions` | 获取所有参考台摘要（含 `imageCount`，按最近使用排序） |
+| GET | `/api/reference-sessions/{sessionId}` | 获取参考台详情（含图片与布局） |
+| PUT | `/api/reference-sessions/{sessionId}` | 重命名参考台，返回摘要 |
+| DELETE | `/api/reference-sessions/{sessionId}` | 删除参考台及其布局（不删除图片） |
+| POST | `/api/reference-sessions/{sessionId}/images/batch` | 批量加入图片，返回摘要与计数 |
+| POST | `/api/reference-sessions/{sessionId}/images/remove-batch` | 批量移出图片，返回摘要与移除数量 |
+| PUT | `/api/reference-sessions/{sessionId}/layout` | 保存画布布局，返回摘要 |
+
+参考台与灵感板相互独立：一组参考台 = 一组暂存图片 + 一份画布布局。创建时可传 `{"name": "..."}`，留空则使用「未命名参考台」（最长 60 字符）。批量加入请求体为 `{"imageIds": [1, 2, 3]}`，返回 `{"session": {...}, "added": 2, "skipped": 1}`，单组上限由 `reference.session.max-images` 控制（默认 100）。布局请求体为 `{"items": [{"imageId": 1, "x": 120, "y": 80, "width": 420, "height": 300, "zIndex": 3}]}`，坐标单位为像素，服务端会把坐标钳制为非负、宽高限制为至少 40。删除参考台只删除分组和布局，图片和灵感板不受影响。
+
 ### 批量导入（浏览器经 `/py/**` 访问）
 
 | 方法 | 路径 | 说明 |
@@ -231,7 +250,7 @@ artist-ref-helper/
 | POST | `/search/text` | CLIP 文字检索 |
 | POST | `/search/image` | CLIP 图片检索 |
 | GET | `/images/view` | 图片文件代理 |
-| POST | `/images/delete` | 删除图片（请求体 `{"ids": [1, 2]}`，同时删库、删文件并压缩 FAISS 行号） |
+| POST | `/images/delete` | 删除图片（请求体 `{"ids": [1, 2]}`，同时删除数据库记录与灵感板/参考台关联、删文件并压缩 FAISS 行号） |
 | GET | `/pixabay/search` | Pixabay 网络搜图 |
 | GET | `/pexels/search` | Pexels 网络搜图 |
 | POST | `/remote/save` | 保存远程图片并编码入库（仅允许 Pixabay / Pexels 域名） |
@@ -268,6 +287,7 @@ artist-ref-helper/
 | `image.duplicates.threshold` | `0.98` | 相似图扫描默认阈值（允许 0.90–1.0，1.0 表示完全相同） |
 | `image.duplicates.timeout-seconds` | `300` | 相似图同步扫描超时，图库较大时需放宽 |
 | `board.batch.max-images` | `2000` | 单次批量加入灵感板的图片数量上限 |
+| `reference.session.max-images` | `100` | 单个参考台可暂存的图片数量上限 |
 
 ## 打包与部署
 
@@ -309,3 +329,4 @@ java -jar target/artist-ref-helper-0.1.0-SNAPSHOT.jar
 - **FAISS IndexFlatIP**：基于内积（余弦相似度）的平铺向量索引，由 Python 服务管理
 - **增量索引**：网络导入的新图片自动编码并追加到 FAISS，无需全量重建
 - **内容去重**：入库前算 SHA-256，`reference_image.content_hash` 上的部分唯一索引（`WHERE content_hash IS NOT NULL`，由 Spring Boot 启动时创建）兜住并发入库；撞索引即按「已存在」跳过，并清掉本次写入的文件。同图不同尺寸/压缩仍按设计视为不同条目
+- **参考台布局**：`reference_session_image` 为每张参考图保存绝对像素坐标（`x/y`）、宽高和层级；首次打开画布会为未布置的图片自动寻找空位，之后按视口收敛并自动回写

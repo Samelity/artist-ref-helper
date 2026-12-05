@@ -11,7 +11,7 @@
       @keydown.enter.prevent="onToggleKey"
       @keydown.space.prevent="onToggleKey"
     >
-      <img :src="imageUrl(item.filePath)" :alt="item.fileName || ''" loading="lazy" />
+      <AsyncImage :src="imageUrl(item.filePath)" :alt="item.fileName || ''" />
       <span v-if="typeof item.score === 'number'" class="score">{{ formatScore(item.score) }}</span>
       <button
         v-if="selectionMode"
@@ -46,6 +46,15 @@
         >
           <AppIcon name="plus" :size="16" :stroke-width="2.2" />
         </button>
+        <button
+          class="ref"
+          type="button"
+          title="加入参考台"
+          aria-label="加入参考台"
+          @click.stop="$emit('addToReference', item.id)"
+        >
+          <AppIcon name="reference" :size="15" />
+        </button>
       </template>
     </div>
     <div class="info">
@@ -61,6 +70,7 @@ import type { ImageItem } from '@/types/image'
 import { imageUrl } from '@/utils/imageUrl'
 import { formatScore } from '@/utils/format'
 import AppIcon from '@/components/common/AppIcon.vue'
+import AsyncImage from '@/components/common/AsyncImage.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -74,6 +84,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   addToBoard: [imageId: number, event: MouseEvent]
+  addToReference: [imageId: number]
   preview: []
   toggleSelect: []
   delete: []
@@ -137,14 +148,7 @@ function onToggleKey() {
   outline-offset: -2px;
 }
 
-.media img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.35s var(--ease);
-}
-
-.image-card:hover .media img {
+.image-card:hover .media :deep(img) {
   transform: scale(1.03);
 }
 
@@ -240,6 +244,38 @@ function onToggleKey() {
   background: var(--brand-hover);
 }
 
+.ref {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(17, 24, 39, 0.55);
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease),
+    background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.image-card:hover .ref,
+.ref:focus-visible {
+  opacity: 1;
+  transform: none;
+}
+
+.ref:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+
 .del {
   position: absolute;
   right: 46px;
@@ -294,7 +330,8 @@ function onToggleKey() {
 
 @media (hover: none) {
   .add,
-  .del {
+  .del,
+  .ref {
     opacity: 1;
     transform: none;
   }

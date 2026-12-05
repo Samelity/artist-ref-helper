@@ -54,6 +54,11 @@ board:
   batch:
     max-images: 2000               # 单次批量加入灵感板的图片上限
 
+# 参考台
+reference:
+  session:
+    max-images: 100                # 单个参考台最多图片数（画布铺开时的实际上限）
+
 # 本地图库
 image:
   browse:

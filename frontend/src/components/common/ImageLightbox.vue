@@ -1,9 +1,10 @@
 <template>
-  <Teleport to="body">
+  <Teleport :to="teleportTarget">
     <Transition name="lb">
       <div
         v-if="store.visible"
         class="lb"
+        :class="{ 'is-embedded': isEmbedded }"
         role="dialog"
         aria-modal="true"
         aria-label="图片预览"
@@ -54,10 +55,16 @@
                   :key="store.current.src"
                   :src="store.current.src"
                   :alt="store.current.title || ''"
+                  :class="{ 'is-ready': imgReady }"
                   draggable="false"
                   @load="onImgLoad"
+                  @error="onImgError"
                   @dragstart.prevent
                 />
+              </div>
+              <div v-if="store.current && !imgReady" class="lb-loading" aria-hidden="true">
+                <span v-if="imgFailed" class="lb-load-failed">图片加载失败</span>
+                <span v-else class="lb-dots"><i /><i /><i /></span>
               </div>
             </div>
 
@@ -175,6 +182,14 @@ const EPS = 0.0005
 
 const store = useLightboxStore()
 
+// 原生全屏时只有全屏元素子树会被渲染，预览必须挂进全屏元素内才可见
+const teleportTarget = ref<HTMLElement | string>('body')
+const isEmbedded = computed(() => typeof teleportTarget.value !== 'string')
+
+function refreshTeleportTarget() {
+  teleportTarget.value = (document.fullscreenElement as HTMLElement | null) ?? 'body'
+}
+
 const viewportRef = ref<HTMLElement | null>(null)
 const naturalW = ref(0)
 const naturalH = ref(0)
@@ -187,6 +202,8 @@ const ty = ref(0)
 const checker = ref(false)
 const animating = ref(false)
 const dragging = ref(false)
+const imgReady = ref(false)
+const imgFailed = ref(false)
 
 let dragOrigin = { x: 0, y: 0, tx: 0, ty: 0 }
 let dragMoved = false
@@ -347,15 +364,23 @@ function onDblClick(e: MouseEvent) {
 
 function onImgLoad(e: Event) {
   const img = e.target as HTMLImageElement
+  imgReady.value = true
+  imgFailed.value = false
   naturalW.value = img.naturalWidth || 0
   naturalH.value = img.naturalHeight || 0
   measureViewport()
   applyFit(false)
 }
 
+function onImgError() {
+  imgFailed.value = true
+}
+
 watch(
   () => store.current?.src,
   () => {
+    imgReady.value = false
+    imgFailed.value = false
     naturalW.value = 0
     naturalH.value = 0
     rotation.value = 0
@@ -434,11 +459,14 @@ watch(
 onMounted(() => {
   ro = new ResizeObserver(() => measureViewport())
   window.addEventListener('keydown', onKey)
+  document.addEventListener('fullscreenchange', refreshTeleportTarget)
+  refreshTeleportTarget()
 })
 
 onBeforeUnmount(() => {
   ro?.disconnect()
   window.removeEventListener('keydown', onKey)
+  document.removeEventListener('fullscreenchange', refreshTeleportTarget)
   unlockScroll()
 })
 </script>
@@ -455,6 +483,11 @@ onBeforeUnmount(() => {
   background: rgba(9, 11, 18, 0.88);
   backdrop-filter: blur(6px);
   cursor: zoom-out;
+}
+
+/* 嵌入全屏画布时需盖过画布内窗口的 z-index */
+.lb.is-embedded {
+  z-index: 100000;
 }
 
 .lb-top {
@@ -584,6 +617,60 @@ onBeforeUnmount(() => {
   height: 100%;
   border-radius: var(--radius-sm);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transition: opacity 0.25s var(--ease);
+}
+
+.lb-canvas img.is-ready {
+  opacity: 1;
+}
+
+.lb-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.lb-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.lb-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.6);
+  animation: lb-dot 1.2s ease-in-out infinite;
+}
+
+.lb-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.lb-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.lb-load-failed {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+@keyframes lb-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
 }
 
 .lb-caption {

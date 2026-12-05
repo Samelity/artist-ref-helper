@@ -10,25 +10,20 @@
       :aria-checked="selectionMode ? selected : undefined"
       :tabindex="selectionMode ? 0 : undefined"
       :title="mediaTitle"
-      draggable="true"
+      :draggable="dragEnabled"
       @click="onMediaClick"
       @keydown.enter.prevent="onToggleKey"
       @keydown.space.prevent="onToggleKey"
       @dragstart="onDragStart"
       @dragend="dragging = false"
     >
-      <img
-        :src="imageUrl(image.filePath)"
-        :alt="image.fileName || ''"
-        loading="lazy"
-        draggable="false"
-      />
+      <AsyncImage :src="imageUrl(image.filePath)" :alt="image.fileName || ''" />
       <button
         v-if="!selectionMode"
         class="remove"
         type="button"
-        title="从灵感板移除"
-        aria-label="从灵感板移除"
+        :title="removeTitle"
+        :aria-label="removeTitle"
         @click.stop="$emit('remove')"
       >
         <AppIcon name="close" :size="14" :stroke-width="2.2" />
@@ -57,6 +52,7 @@ import type { ImageItem } from '@/types/image'
 import { imageUrl } from '@/utils/imageUrl'
 import { setBoardDragData } from '@/utils/boardDrag'
 import AppIcon from '@/components/common/AppIcon.vue'
+import AsyncImage from '@/components/common/AsyncImage.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -64,8 +60,16 @@ const props = withDefaults(
     selectionMode?: boolean
     selected?: boolean
     dragIds?: number[]
+    dragEnabled?: boolean
+    removeTitle?: string
   }>(),
-  { selectionMode: false, selected: false, dragIds: undefined },
+  {
+    selectionMode: false,
+    selected: false,
+    dragIds: undefined,
+    dragEnabled: true,
+    removeTitle: '从灵感板移除',
+  },
 )
 
 const emit = defineEmits<{
@@ -78,6 +82,7 @@ const dragging = ref(false)
 
 const mediaTitle = computed(() => {
   if (props.selectionMode) return props.selected ? '取消选中' : '选中图片'
+  if (!props.dragEnabled) return '点击预览'
   return '点击预览，拖到左侧灵感板可归类'
 })
 
@@ -94,6 +99,7 @@ function onToggleKey() {
 }
 
 function onDragStart(event: DragEvent) {
+  if (!props.dragEnabled) return
   const ids = props.dragIds?.length ? props.dragIds : [props.image.id]
   setBoardDragData(event, ids)
   dragging.value = true
@@ -140,12 +146,6 @@ function onDragStart(event: DragEvent) {
 .media:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
-}
-
-.media img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .name {

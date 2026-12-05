@@ -384,7 +384,7 @@ docker compose exec postgres psql -U artist -d artist_ref -c "\l"
 docker compose exec postgres psql -U artist -d artist_ref -c "\dt"
 ```
 
-应能看到 `reference_image`、`boards`、`board_images` 等表。
+应能看到 `reference_image`、`boards`、`board_images`、`reference_session`、`reference_session_image` 等表。
 
 `app` 启动时还会补建一个 Hibernate 表达不了的部分唯一索引，作为内容哈希去重的数据库级保证：
 
@@ -477,14 +477,15 @@ docker compose logs -f --tail=100 app python
 | 1 | 打开 `http://localhost:8080` | 页面正常显示，无白屏 |
 | 2 | 「导入图片」上传 1–2 张 | 上传成功，进度正常结束 |
 | 3 | 「图库浏览」 | 出现刚上传的图片，最新在前，每页 20 张 |
-| 4 | 点击图片缩略图 | 大图能正常加载（走 `/py/images/view`） |
+| 4 | 点击图片缩略图 | 缩略图先显示加载占位并淡入；点击能正常打开大图（走 `/py/images/view`） |
 | 5 | 文搜图 / 图搜图 | 返回结果，缩略图正常 |
-| 6 | 「重建索引」 | 侧边栏显示进度，完成后提示数量与图库一致；重建期间上传/导入/删除提示稍后再试 |
-| 7 | 「相似图」页选择阈值并扫描 | 按组展示相似图片、组内相似度和「建议保留」标记；删除所选后提示成功，图库数量相应减少 |
-| 8 | 重启容器：`docker compose restart` | 图片、索引、数据库记录都还在 |
-| 9 | 局域网另一台电脑访问 `http://<IP>:8080` | 能打开页面并使用 |
-| 10 | 局域网访问 `http://<IP>:8000` | 无法访问（符合预期，Python 未发布端口） |
-| 11 | `docker compose ps` | app 为 `running`，python 为 `healthy`，postgres 为 `healthy` |
+| 6 | 「参考台」新建一组，加入图片后进入画布拖动/缩放/平铺，再双击图片查看大图 | 布局在退出重进后恢复；双击大图正常打开，全屏画布下也能预览；历史组可切换、重命名、删除，删除不影响图库和灵感板 |
+| 7 | 「重建索引」 | 侧边栏显示进度，完成后提示数量与图库一致；重建期间上传/导入/删除提示稍后再试 |
+| 8 | 「相似图」页选择阈值并扫描 | 按组展示相似图片、组内相似度和「建议保留」标记；删除所选后提示成功，图库数量相应减少；删除已加入灵感板/参考台的图片后不残留关联，也不报外键错误 |
+| 9 | 重启容器：`docker compose restart` | 图片、索引、数据库记录和参考台布局都还在 |
+| 10 | 局域网另一台电脑访问 `http://<IP>:8080` | 能打开页面并使用 |
+| 11 | 局域网访问 `http://<IP>:8000` | 无法访问（符合预期，Python 未发布端口） |
+| 12 | `docker compose ps` | app 为 `running`，python 为 `healthy`，postgres 为 `healthy` |
 
 ---
 
@@ -551,6 +552,7 @@ docker compose logs --tail=200 app python
 > - 如果之前按旧手册手抄过 Dockerfile，第一次换成仓库版本构建会重新下载一次（缓存挂载是空的，而且 python 镜像的 `ENV` 变了导致 pip 层失效），从第二次构建起才走缓存。
 > - 模型缓存在 `D:\artist-data\models`，重建容器不会重新下载。
 > - 表结构由 Hibernate `ddl-auto: update` 自动加表、加列；删列、改类型、重命名不会自动处理，这类改动要自己写 SQL。
+> - 从旧版本升级到含「参考台」的版本无需手工迁移：`app` 首次启动会自动创建 `reference_session`、`reference_session_image` 两张表，确认 4.3 的 `\dt` 能看到即可。
 > - 回滚：把备份标签重新打回 `latest`（如 `docker tag artist-ref-app:backup-20261030 artist-ref-app:latest`），再 `docker compose up -d`。
 > - 更新前建议先做一次备份（见 7.3）。
 
@@ -796,6 +798,7 @@ Exception: Applying patch failed
 |------|--------|------|
 | `clip.service.proxy-timeout-seconds` | 300 | `/py/**` 代理等待 Python 响应头 |
 | `image.browse.page-size` | 20 | 图库每页数量 |
+| `reference.session.max-images` | 100 | 单个参考台可暂存的图片数量上限 |
 
 ---
 

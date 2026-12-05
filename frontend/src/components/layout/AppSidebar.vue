@@ -33,6 +33,16 @@
         <span>图库浏览</span>
       </router-link>
 
+      <p class="nav-label">创作</p>
+      <router-link
+        to="/reference"
+        class="nav-item"
+        :class="{ active: route.name === 'reference' || route.name === 'reference-detail' }"
+      >
+        <AppIcon name="reference" :size="18" />
+        <span>参考台</span>
+      </router-link>
+
       <p class="nav-label">管理</p>
       <router-link
         to="/upload"

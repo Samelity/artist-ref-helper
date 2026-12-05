@@ -92,7 +92,7 @@
               :title="image.fileName || ''"
               @click="preview(group, image.id)"
             >
-              <img :src="imageUrl(image.filePath)" :alt="image.fileName || ''" loading="lazy" />
+              <AsyncImage :src="imageUrl(image.filePath)" :alt="image.fileName || ''" />
               <span class="score">{{ formatScore(image.score) }}</span>
               <span v-if="image.id === group.suggestedKeepId" class="badge keep-badge">
                 建议保留
@@ -136,6 +136,7 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import StatusBar from '@/components/common/StatusBar.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
+import AsyncImage from '@/components/common/AsyncImage.vue'
 import { deleteImages, scanDuplicates } from '@/api/images'
 import type { DuplicateGroup, DuplicateImage } from '@/api/images'
 import { useLightboxStore } from '@/stores/lightbox'
@@ -408,14 +409,7 @@ function errorText(e: unknown) {
   cursor: zoom-in;
 }
 
-.thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.35s var(--ease);
-}
-
-.member:hover .thumb img {
+.member:hover .thumb :deep(img) {
   transform: scale(1.03);
 }
 

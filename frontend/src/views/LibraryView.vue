@@ -21,6 +21,17 @@
       <n-button quaternary size="small" :disabled="!selectedCount" @click="clearSelection">
         清空
       </n-button>
+      <n-button
+        size="small"
+        :loading="addingToReference"
+        :disabled="!selectedCount || addingToReference"
+        @click="addSelectedToReference"
+      >
+        <template #icon>
+          <AppIcon name="reference" :size="14" />
+        </template>
+        加入参考台
+      </n-button>
       <n-button type="primary" size="small" :disabled="!selectedCount" @click="openBatchPicker">
         加入灵感板
       </n-button>
@@ -46,6 +57,7 @@
       :selected-ids="selectedIds"
       allow-delete
       @add-to-board="openBoardPicker"
+      @add-to-reference="(id) => addToReference([id])"
       @toggle-select="toggleSelect"
       @delete="requestSingleDelete"
     />
@@ -80,6 +92,7 @@ import SearchResultGrid from '@/components/search/SearchResultGrid.vue'
 import BoardPicker from '@/components/board/BoardPicker.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
 import { useImageSelection } from '@/composables/useImageSelection'
+import { useAddToReference } from '@/composables/useAddToReference'
 import { browseImages, deleteImages } from '@/api/images'
 import type { BatchAddResult } from '@/types/board'
 import type { ImageItem } from '@/types/image'
@@ -99,6 +112,7 @@ const {
   clear: clearSelection,
   isSelected,
 } = useImageSelection()
+const { adding: addingToReference, addToReference } = useAddToReference()
 
 const images = ref<ImageItem[]>([])
 const page = ref(1)
@@ -167,6 +181,11 @@ function openBoardPicker(payload: { imageId: number; event: MouseEvent }) {
 function openBatchPicker(event: MouseEvent) {
   pickerImageIds.value = Array.from(selectedIds.value)
   openPickerAt(event)
+}
+
+function addSelectedToReference() {
+  if (!selectedCount.value) return
+  void addToReference(Array.from(selectedIds.value))
 }
 
 function onAddedToBoard(result: BatchAddResult) {

@@ -10,7 +10,7 @@
     @keydown.space.prevent="$emit('toggle')"
   >
     <div class="media">
-      <img v-if="photo.thumbnail" :src="photo.thumbnail" :alt="photo.alt || ''" loading="lazy" />
+      <AsyncImage v-if="photo.thumbnail" :src="photo.thumbnail" :alt="photo.alt || ''" />
       <div v-else class="placeholder">无预览</div>
       <button
         class="expand"
@@ -36,6 +36,7 @@
 <script setup lang="ts">
 import type { RemotePhoto } from '@/types/remote'
 import AppIcon from '@/components/common/AppIcon.vue'
+import AsyncImage from '@/components/common/AsyncImage.vue'
 
 defineProps<{
   photo: RemotePhoto
@@ -81,14 +82,7 @@ defineEmits<{ toggle: []; preview: [] }>()
   overflow: hidden;
 }
 
-.media img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.35s var(--ease);
-}
-
-.remote-card:hover .media img {
+.remote-card:hover .media :deep(img) {
   transform: scale(1.03);
 }
 

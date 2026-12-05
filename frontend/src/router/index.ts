@@ -22,6 +22,18 @@ const router = createRouter({
       component: () => import('@/views/BoardsView.vue'),
       meta: { flushLayout: true },
     },
+    {
+      path: '/reference',
+      name: 'reference',
+      component: () => import('@/views/ReferenceView.vue'),
+      meta: { flushLayout: true },
+    },
+    {
+      path: '/reference/:sessionId',
+      name: 'reference-detail',
+      component: () => import('@/views/ReferenceView.vue'),
+      meta: { flushLayout: true },
+    },
   ],
 })
 

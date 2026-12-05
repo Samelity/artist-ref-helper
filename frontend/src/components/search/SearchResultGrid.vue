@@ -9,6 +9,7 @@
       :allow-delete="allowDelete"
       @preview="openPreview(i)"
       @add-to-board="(id, ev) => $emit('addToBoard', { imageId: id, event: ev })"
+      @add-to-reference="$emit('addToReference', item.id)"
       @toggle-select="$emit('toggleSelect', item.id)"
       @delete="$emit('delete', item.id)"
     />
@@ -42,6 +43,7 @@ const props = withDefaults(
 
 defineEmits<{
   addToBoard: [payload: { imageId: number, event: MouseEvent }]
+  addToReference: [imageId: number]
   toggleSelect: [imageId: number]
   delete: [imageId: number]
 }>()

@@ -33,6 +33,17 @@
         清空
       </n-button>
       <n-button
+        size="small"
+        :loading="addingToReference"
+        :disabled="!selectedCount || addingToReference"
+        @click="addSelectedToReference"
+      >
+        <template #icon>
+          <AppIcon name="reference" :size="14" />
+        </template>
+        加入参考台
+      </n-button>
+      <n-button
         type="primary"
         size="small"
         :disabled="!selectedCount"
@@ -155,6 +166,7 @@ import StatusBar from '@/components/common/StatusBar.vue'
 import { useBoardsStore } from '@/stores/boards'
 import { useLightboxStore } from '@/stores/lightbox'
 import { useImageSelection } from '@/composables/useImageSelection'
+import { useAddToReference } from '@/composables/useAddToReference'
 import { useBoardPasteUpload } from '@/composables/useBoardPasteUpload'
 import { brandSoftButtonTheme } from '@/ui/buttonTheme'
 import { imageUrl } from '@/utils/imageUrl'
@@ -185,6 +197,7 @@ const {
   clear: clearSelection,
   isSelected,
 } = useImageSelection()
+const { adding: addingToReference, addToReference } = useAddToReference()
 
 const PAGE_SIZE = 20
 
@@ -292,6 +305,11 @@ function openClassifyPicker(event: MouseEvent) {
   pickerAnchor.value = { left: rect.left, top: rect.bottom + 4 }
   pickerImageIds.value = Array.from(selectedIds.value)
   pickerVisible.value = true
+}
+
+function addSelectedToReference() {
+  if (!selectedCount.value) return
+  void addToReference(Array.from(selectedIds.value))
 }
 
 function onClassified(result: BatchAddResult) {

@@ -24,7 +24,10 @@ public record ReferenceSessionResponse(
             Double y,
             Double width,
             Double height,
-            Integer zIndex
+            Integer zIndex,
+            Double scale,
+            Double offsetX,
+            Double offsetY
     ) {
     }
 }

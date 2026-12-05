@@ -6,6 +6,9 @@ export interface ReferenceLayout {
   width: number | null
   height: number | null
   zIndex: number | null
+  scale: number | null
+  offsetX: number | null
+  offsetY: number | null
 }
 
 export interface ReferenceImage extends ImageItem, ReferenceLayout {}
@@ -40,4 +43,7 @@ export interface ReferenceLayoutItem {
   width: number
   height: number
   zIndex: number
+  scale: number
+  offsetX: number
+  offsetY: number
 }

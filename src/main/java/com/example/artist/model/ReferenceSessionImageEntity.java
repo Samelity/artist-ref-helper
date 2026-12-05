@@ -51,6 +51,17 @@ public class ReferenceSessionImageEntity implements Persistable<ReferenceSession
     @Column(name = "z_index")
     private Integer zIndex;
 
+    /** 框内图片自身的缩放比例，1 表示按 contain 铺满。 */
+    @Column(name = "image_scale")
+    private Double scale;
+
+    /** 放大后图片相对框中心的平移量（像素）。 */
+    @Column(name = "image_offset_x")
+    private Double offsetX;
+
+    @Column(name = "image_offset_y")
+    private Double offsetY;
+
     @CreationTimestamp
     @Column(name = "added_at", nullable = false, updatable = false)
     private OffsetDateTime addedAt;

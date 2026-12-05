@@ -34,25 +34,41 @@ const props = withDefaults(
   { alt: '', fit: 'cover', lazy: true, draggable: false, dark: false },
 )
 
+const emit = defineEmits<{
+  load: [size: { naturalWidth: number; naturalHeight: number }]
+}>()
+
 const imgRef = ref<HTMLImageElement | null>(null)
 const loaded = ref(false)
 const failed = ref(false)
 
 const loading = computed<'lazy' | 'eager'>(() => (props.lazy ? 'lazy' : 'eager'))
 
+function markLoaded(img: HTMLImageElement) {
+  const firstLoad = !loaded.value
+  loaded.value = true
+  failed.value = false
+  if (firstLoad && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    emit('load', {
+      naturalWidth: img.naturalWidth,
+      naturalHeight: img.naturalHeight,
+    })
+  }
+}
+
 function checkCached() {
   const img = imgRef.value
   if (!img || !img.complete) return
   if (img.naturalWidth > 0) {
-    loaded.value = true
+    markLoaded(img)
   } else if (img.src) {
     failed.value = true
   }
 }
 
 function onLoad() {
-  loaded.value = true
-  failed.value = false
+  const img = imgRef.value
+  if (img) markLoaded(img)
 }
 
 function onError() {
